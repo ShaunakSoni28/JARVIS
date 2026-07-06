@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+data/memory.json
+data/memory.json.tmp
+data/snapshots/
+data/models/
+.DS_Store
+nohup.out
