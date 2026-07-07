@@ -311,6 +311,31 @@ class NLPModule(Module):
         pretty = int(result) if isinstance(result, float) and result.is_integer() else result
         return f"That comes to {pretty}, sir."
 
+    def backend_report(self) -> list[str]:
+        """Availability of every backend for the status report.
+
+        Never exposes the cloud key — only whether one is configured.
+        """
+        lines = []
+        for backend in self._backends:
+            if isinstance(backend, ReflexBackend):
+                lines.append("  ✓ reflex-core  always available (offline)")
+                continue
+            ok = backend.probe()
+            mark = "✓" if ok else "✗"
+            if isinstance(backend, CloudBackend):
+                detail = ("key configured" if ok else "no key set") + \
+                    f" ({backend.url.split('//')[-1].split('/')[0]})"
+            else:
+                detail = (getattr(backend, "model", None) or
+                          ("reachable" if ok else "not running"))
+            lines.append(f"  {mark} {backend.name:<12} {detail}")
+        lines.append(f"  → active: {self.active.name}")
+        return lines
+
+    def llm_online(self) -> bool:
+        return self.active.name != "reflex-core"
+
     def status(self) -> ModuleStatus:
         detail = f"backend: {self.active.name}"
         if isinstance(self.active, (OllamaBackend, CloudBackend)) and self.active.model:

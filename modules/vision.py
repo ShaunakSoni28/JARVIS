@@ -6,9 +6,13 @@ YuNet face detector is built once and resized per frame instead of
 being recreated on every call.
 """
 
+import base64
 import importlib.util
+import json
 import os
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from .base import Module, ModuleStatus
@@ -24,8 +28,27 @@ YUNET_MODEL = (
 )
 MAX_CAMERA_INDEX = 2  # scan cameras 0..2: built-in, iPhone, external
 
+OLLAMA_URL = "http://localhost:11434"
+VISION_MODEL_HINTS = ("llava", "vision", "moondream", "bakllava", "minicpm")
+VISION_TIMEOUT = 180  # multimodal inference is slow on laptop hardware
+
 _cv2 = None
 _detector = None
+
+
+def ollama_vision_model() -> str | None:
+    """Name of an installed Ollama multimodal model, or None."""
+    try:
+        req = urllib.request.Request(f"{OLLAMA_URL}/api/tags")
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            tags = json.loads(resp.read().decode())
+        for model in tags.get("models", []):
+            name = model.get("name", "")
+            if any(hint in name.lower() for hint in VISION_MODEL_HINTS):
+                return name
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+    return None
 
 
 def _cv():
@@ -149,6 +172,56 @@ class VisionModule(Module):
             lines.append(f"  • {faces} human {noun} detected")
 
         return "\n".join(lines)
+
+    def describe(self, path: str, deep: bool = False) -> str:
+        """Natural-language description via a local Ollama vision model.
+
+        Falls back to the statistical analyze() report when no
+        multimodal model is installed — never a hard requirement.
+        """
+        p = Path(path).expanduser()
+        if not p.exists():
+            return f"I cannot find any file at {p}, sir."
+        model = ollama_vision_model()
+        if model is None:
+            return (
+                f"{self.analyze(str(p))}\n"
+                "  • for a natural-language description, install a local "
+                "vision model: `ollama pull llava` — statistics only "
+                "until then, sir"
+            )
+        try:
+            image_b64 = base64.b64encode(p.read_bytes()).decode()
+            prompt = (
+                "Describe this image in detail: subjects, setting, "
+                "activity, and anything notable."
+                if deep else
+                "Describe this image in two or three sentences."
+            )
+            payload = {
+                "model": model,
+                "messages": [{
+                    "role": "user", "content": prompt, "images": [image_b64],
+                }],
+                "stream": False,
+            }
+            req = urllib.request.Request(
+                f"{OLLAMA_URL}/api/chat",
+                data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=VISION_TIMEOUT) as resp:
+                data = json.loads(resp.read().decode())
+            description = data["message"]["content"].strip()
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
+            return (
+                f"The vision model stumbled, sir ({type(exc).__name__}) — "
+                f"statistics instead:\n{self.analyze(str(p))}"
+            )
+        report = f"Through my eyes ({model}), sir: {description}"
+        if deep:
+            report += f"\n\n{self.analyze(str(p))}"
+        return report
 
     def _snap_from(self, index: int):
         """One warmed-up frame from camera `index`, or None."""

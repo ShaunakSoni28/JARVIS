@@ -20,16 +20,23 @@ from modules.knowledge import (
     parse_weather_payload,
     parse_wiki_payload,
 )
+from modules.files import FilesModule
 from modules.nlp import CloudBackend, ReflexBackend, safe_calculate
+from modules.notes import NotesModule
 from modules.speech import build_say_command
 from modules.system import SystemModule
+from modules.tasks import TasksModule, parse_when
 from modules.vision import HAS_PIL, VisionModule
 
 
 def make_orchestrator() -> Orchestrator:
     orch = Orchestrator()
-    # tests must not touch the real persistent memory file
-    orch.memory = Memory(path=Path(tempfile.mkdtemp()) / "memory.json")
+    # tests must not touch the real persistent data files
+    tmp = Path(tempfile.mkdtemp())
+    orch.memory = Memory(path=tmp / "memory.json")
+    orch.tasks = TasksModule(path=tmp / "tasks.json")
+    orch.notes = NotesModule(path=tmp / "notes.json")
+    orch.routes = orch._build_routes()  # rebind handlers to the stand-ins
     return orch
 
 
@@ -99,6 +106,304 @@ class TestRouting(unittest.TestCase):
         self.assertEqual(clean_place("St. John's"), "St. John's")
         self.assertIsNone(clean_place(None))
         self.assertIsNone(clean_place("  "))
+
+
+class TestNewRouting(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.orch = make_orchestrator()
+
+    def test_new_command_intents(self):
+        cases = {
+            "add task buy milk": "add_task",
+            "list tasks": "list_tasks",
+            "complete task 2": "complete_task",
+            "delete task 1": "delete_task",
+            "remind me to call mom at 5pm": "remind",
+            "what are my reminders": "reminders",
+            "what do I need to do today": "today",
+            "take note the suit needs polish": "take_note",
+            "list notes": "list_notes",
+            "search notes reactor": "search_notes",
+            "delete note 1": "delete_note",
+            "summarize notes": "summarize_notes",
+            "read file /tmp/x.txt": "read_file",
+            "summarize file /tmp/x.md": "summarize_file",
+            "explain code /tmp/x.py": "explain_code",
+            "find in file /tmp/x.txt reactor": "find_in_file",
+            "describe image /tmp/x.png": "describe_image",
+            "what is in this image /tmp/x.png": "describe_image",
+            "analyze image deeply /tmp/x.png": "describe_deep",
+            "analyze image /tmp/x.png": "analyze_image",  # unchanged
+            "search memory suit": "memory_search",
+            "forget memory suit": "memory_forget",
+            "summarize my memories": "memory_summary",
+            "what do you know about tesla": "memory_topic",
+            "what do you know about me": "recall",  # stays personal recall
+        }
+        for query, expected in cases.items():
+            with self.subTest(query=query):
+                self.assertEqual(self.orch.classify(query), expected)
+
+
+# July 6, 2026 was a Monday — fixed clock keeps these deterministic
+_NOW = __import__("datetime").datetime(2026, 7, 6, 10, 0)
+
+
+class TestWhenParser(unittest.TestCase):
+    def test_relative_days(self):
+        self.assertEqual(parse_when("tomorrow", _NOW).day, 7)
+        self.assertEqual(parse_when("tomorrow", _NOW).hour, 9)  # default 9am
+        self.assertEqual(parse_when("today at 3pm", _NOW).hour, 15)
+
+    def test_dayparts(self):
+        self.assertEqual(parse_when("tonight", _NOW).hour, 20)
+        self.assertEqual(parse_when("this afternoon", _NOW).hour, 15)
+        self.assertEqual(parse_when("this morning", _NOW).hour, 9)
+
+    def test_weekdays(self):
+        friday = parse_when("friday at 5:30pm", _NOW)
+        self.assertEqual((friday.day, friday.hour, friday.minute), (10, 17, 30))
+        # bare weekday said on that same weekday → a week out
+        self.assertEqual(parse_when("monday", _NOW).day, 13)
+
+    def test_clock_formats(self):
+        self.assertEqual(parse_when("3pm", _NOW).hour, 15)
+        self.assertEqual(parse_when("14:00", _NOW).hour, 14)
+        self.assertEqual(parse_when("12am tomorrow", _NOW).hour, 0)
+        self.assertEqual(parse_when("12pm tomorrow", _NOW).hour, 12)
+        # a bare time already past rolls to tomorrow
+        self.assertEqual(parse_when("9:00", _NOW).day, 7)
+
+    def test_unparseable_returns_none(self):
+        self.assertIsNone(parse_when("the tower", _NOW))
+        self.assertIsNone(parse_when("", _NOW))
+        self.assertIsNone(parse_when("99:99", _NOW))
+
+
+class TestTasks(unittest.TestCase):
+    def _tasks(self):
+        return TasksModule(path=Path(tempfile.mkdtemp()) / "tasks.json")
+
+    def test_add_list_complete_delete_cycle(self):
+        tasks = self._tasks()
+        tasks.add("polish the suit")
+        tasks.add("charge arc reactor")
+        listing = tasks.list_tasks()
+        self.assertIn("1. polish the suit", listing)
+        self.assertIn("2. charge arc reactor", listing)
+        self.assertIn("complete", tasks.complete(1))
+        self.assertIn("✓", tasks.list_tasks())
+        self.assertIn("removed", tasks.delete(2))
+        self.assertEqual(len(tasks.tasks), 1)
+
+    def test_persistence_across_reload(self):
+        tasks = self._tasks()
+        tasks.add("survive board meeting")
+        reloaded = TasksModule(path=tasks.path)
+        self.assertEqual(reloaded.tasks[0]["text"], "survive board meeting")
+
+    def test_out_of_range_is_polite(self):
+        tasks = self._tasks()
+        self.assertIn("no task #7", tasks.complete(7))
+        self.assertIn("no task #0", tasks.delete(0))
+
+    def test_reminder_with_time_stores_due(self):
+        tasks = self._tasks()
+        reply = tasks.remind("call mom at 5pm")
+        self.assertIn("call mom", reply)
+        self.assertIsNotNone(tasks.tasks[0]["due"])
+        self.assertIn("17:00", tasks.tasks[0]["due"])
+
+    def test_unclear_time_asks_instead_of_guessing(self):
+        tasks = self._tasks()
+        reply = tasks.remind("pick up the suit at the tower")
+        self.assertIn("couldn't quite read the time", reply)
+        self.assertEqual(tasks.tasks, [])  # nothing stored on ambiguity
+
+    def test_reminder_without_marker_stores_undated(self):
+        tasks = self._tasks()
+        tasks.remind("buy more coffee")
+        self.assertIsNone(tasks.tasks[0]["due"])
+
+    def test_on_inside_task_text_is_not_a_date_marker(self):
+        tasks = self._tasks()
+        tasks.remind("work on the project tomorrow")
+        task = tasks.tasks[0]
+        self.assertEqual(task["text"], "work on the project")
+        self.assertIsNotNone(task["due"])  # "tomorrow" still understood
+
+    def test_today_agenda(self):
+        from datetime import datetime, timedelta
+        tasks = self._tasks()
+        tasks.add("due now-ish", due=datetime.now() + timedelta(minutes=5))
+        tasks.add("due next week", due=datetime.now() + timedelta(days=8))
+        tasks.add("undated chore")
+        agenda = tasks.today()
+        self.assertIn("due now-ish", agenda)
+        self.assertNotIn("due next week", agenda)
+        self.assertIn("undated chore", agenda)
+
+
+class TestNotes(unittest.TestCase):
+    def _notes(self):
+        return NotesModule(path=Path(tempfile.mkdtemp()) / "notes.json")
+
+    def test_take_list_search_delete_cycle(self):
+        notes = self._notes()
+        notes.take("the reactor hums at 3 kHz")
+        notes.take("Pepper prefers tulips")
+        self.assertIn("reactor", notes.list_notes())
+        self.assertIn("tulips", notes.search("TULIPS"))  # case-insensitive
+        self.assertIn("No notes mention", notes.search("shawarma"))
+        self.assertIn("removed", notes.delete(1))
+        self.assertEqual(len(notes.notes), 1)
+
+    def test_persistence_across_reload(self):
+        notes = self._notes()
+        notes.take("check on dummy")
+        self.assertIn("dummy", NotesModule(path=notes.path).notes[0]["text"])
+
+    def test_offline_summary_without_brain(self):
+        notes = self._notes()
+        notes.take("alpha")
+        notes.take("beta")
+        summary = notes.summarize(brain=None)
+        self.assertIn("2 notes", summary)
+
+    def test_delete_out_of_range(self):
+        self.assertIn("no note #3", self._notes().delete(3))
+
+
+class TestFiles(unittest.TestCase):
+    def setUp(self):
+        self.files = FilesModule()
+        self.dir = Path(tempfile.mkdtemp())
+
+    def _write(self, name, content):
+        p = self.dir / name
+        p.write_text(content)
+        return str(p)
+
+    def test_read_allowed_file(self):
+        path = self._write("log.txt", "arc reactor stable\nsuit charged")
+        report = self.files.read_file(path)
+        self.assertIn("arc reactor stable", report)
+        self.assertIn("2 lines", report)
+
+    def test_rejects_disallowed_extension(self):
+        path = self._write("script.sh", "echo hi")
+        self.assertIn("only read", self.files.read_file(path))
+
+    def test_missing_file_is_clear(self):
+        self.assertIn("cannot find", self.files.read_file("/no/such/file.txt"))
+
+    def test_find_in_file(self):
+        path = self._write("notes.md", "alpha\nreactor beta\ngamma reactor")
+        report = self.files.find(path, "reactor")
+        self.assertIn("2 line(s)", report)
+        self.assertIn("reactor beta", report)
+        self.assertIn("No line", self.files.find(path, "vibranium"))
+
+    def test_offline_summary(self):
+        path = self._write("doc.md", "Title here\n\nBody text goes on.")
+        summary = self.files.summarize(path, brain=None)
+        self.assertIn("3 lines", summary)
+        self.assertIn("Title here", summary)
+
+    def test_explain_code_offline_ast(self):
+        code = (
+            '"""Reactor control."""\n'
+            "import math\n\n"
+            "class Reactor:\n    pass\n\n"
+            "def ignite(power):\n"
+            "    try:\n        return math.sqrt(power)\n"
+            "    except:\n        pass\n"
+        )
+        path = self._write("reactor.py", code)
+        report = self.files.explain_code(path, brain=None)
+        self.assertIn("Reactor control.", report)
+        self.assertIn("math", report)
+        self.assertIn("Reactor", report)
+        self.assertIn("ignite", report)
+        self.assertIn("bare except", report)
+
+    def test_explain_invalid_python(self):
+        path = self._write("broken.py", "def nope(:\n")
+        self.assertIn("does not parse", self.files.explain_code(path, brain=None))
+
+
+class TestMemorySearchForget(unittest.TestCase):
+    def _memory(self):
+        return Memory(path=Path(tempfile.mkdtemp()) / "memory.json")
+
+    def test_search_is_case_insensitive_substring(self):
+        mem = self._memory()
+        mem.remember("remember that the Suit is in the garage")
+        self.assertEqual(len(mem.search("suit")), 1)
+        self.assertEqual(mem.search("shawarma"), [])
+        self.assertEqual(mem.search("   "), [])
+
+    def test_forget_removes_only_matches_and_persists(self):
+        mem = self._memory()
+        mem.remember("remember that the suit is charged")
+        mem.remember("remember that pepper likes tulips")
+        removed = mem.forget_matching("suit")
+        self.assertEqual(len(removed), 1)
+        self.assertEqual(len(Memory(path=mem.path).recall()), 1)
+
+    def test_forget_without_match_removes_nothing(self):
+        mem = self._memory()
+        mem.remember("remember that the suit is charged")
+        self.assertEqual(mem.forget_matching("vibranium"), [])
+        self.assertEqual(len(mem.recall()), 1)
+
+    def test_topic_and_forget_dispatch(self):
+        orch = make_orchestrator()
+        orch.dispatch("remember that the mark 42 is unstable")
+        intent, reply = orch.dispatch("what do you know about mark 42")
+        self.assertEqual(intent, "memory_topic")
+        self.assertIn("unstable", reply)
+        intent, reply = orch.dispatch("forget memory mark 42")
+        self.assertEqual(intent, "memory_forget")
+        self.assertEqual(orch.memory.recall(), [])
+
+
+class TestVisionDescribe(unittest.TestCase):
+    @unittest.skipUnless(HAS_PIL, "Pillow not installed")
+    def test_falls_back_to_stats_without_vision_model(self):
+        vision = VisionModule()
+        path = str(Path(tempfile.mkdtemp()) / "card.png")
+        vision.generate_test_card(path)
+        with mock.patch("modules.vision.ollama_vision_model",
+                        return_value=None):
+            report = vision.describe(path)
+        self.assertIn("brightness", report)      # stats fallback ran
+        self.assertIn("ollama pull llava", report)  # with upgrade hint
+
+    def test_missing_file(self):
+        self.assertIn("cannot find", VisionModule().describe("/no/img.png"))
+
+
+class TestStatusReport(unittest.TestCase):
+    def test_report_covers_all_sections(self):
+        orch = make_orchestrator()
+        orch.dispatch("remember that testing is vital")
+        orch.tasks.add("one open task")
+        orch.notes.take("one note")
+        report = orch.status_report()
+        for expected in ("MODULES", "BRAIN BACKENDS", "DATA", "ENVIRONMENT",
+                         "LAST RUNS", "1 facts", "1 open", "1 notes",
+                         "reflex-core", "internet", "self-test", "benchmark"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, report)
+
+    def test_report_never_exposes_cloud_key(self):
+        secret = "sk-super-secret-value-12345"
+        with mock.patch.dict("os.environ", {"JARVIS_CLOUD_KEY": secret}):
+            report = make_orchestrator().status_report()
+        self.assertNotIn(secret, report)
+        self.assertIn("key configured", report)
 
 
 class TestCalculator(unittest.TestCase):

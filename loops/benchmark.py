@@ -8,14 +8,32 @@ met (the best possible scenario) or the budget runs out.
     python3 loops/benchmark.py [max_iterations]
 """
 
+import json
 import statistics
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 JARVIS_ROOT = Path(__file__).resolve().parent.parent
+RESULT_FILE = JARVIS_ROOT / "data" / "last_benchmark.json"
 sys.path.insert(0, str(JARVIS_ROOT))
+
+
+def record(results: dict, all_met: bool) -> None:
+    """Persist the outcome so `status report` can show it."""
+    try:
+        RESULT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        RESULT_FILE.write_text(json.dumps({
+            "when": datetime.now().isoformat(timespec="seconds"),
+            "cold_boot_s": round(results["cold boot (s)"], 3),
+            "classify_ms": round(results["classify (ms)"], 4),
+            "dispatch_ms": round(results["offline dispatch (ms)"], 4),
+            "all_met": all_met,
+        }, indent=2))
+    except OSError:
+        pass
 
 TARGETS = {
     "cold boot (s)": 1.50,
@@ -98,6 +116,7 @@ def main() -> int:
             all_met &= met
             mark = "✓" if met else "✗"
             print(f"    {mark} {metric:<22} {value:8.3f}   (target ≤ {target})")
+        record(results, all_met)
         if all_met:
             print("\n  ✓ ALL TARGETS MET — best possible scenario achieved.")
             return 0

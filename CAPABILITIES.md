@@ -144,17 +144,78 @@ all rejected with a polite refusal.
 
 ---
 
-## 8. Self-awareness — health and proof
+## 8. Tasks & reminders — a local to-do list
 
 ```
-you › status report        ← live health of all six modules
+you › add task polish the Mark 42
+you › list tasks
+you › complete task 1              you › delete task 2
+you › remind me to call Pepper at 5pm
+you › remind me to submit the report tomorrow
+you › remind me to gym on monday at 6:30pm
+you › what are my reminders
+you › what do I need to do today   ← due/overdue items + undated tasks
+```
+
+He understands *today, tomorrow, tonight, this morning/afternoon/evening,
+weekday names, 3pm, 5:30pm, 14:00*. If a time is ambiguous ("…at the
+tower") he **asks instead of guessing**. Stored in `data/tasks.json`.
+
+## 9. Notes — quick capture
+
+```
+you › take note the reactor hums at 3 kHz
+you › list notes
+you › search notes reactor
+you › delete note 2
+you › summarize notes              ← LLM summary, offline digest as fallback
+```
+
+## 10. Files — safe read-only reader
+
+```
+you › read file ~/notes.md
+you › summarize file report.txt
+you › explain code jarvis.py       ← AST analysis + plain-words narrative
+you › find in file config.json timeout
+```
+
+Allowlisted types only (`.txt .md .py .json .csv`), 200 KB cap, never
+executes anything.
+
+## 11. Deeper memory
+
+```
+you › search memory suit
+you › forget memory suit           ← deletion ONLY on explicit forget
+you › summarize my memories
+you › what do you know about the arc reactor
+```
+
+## 12. Vision, upgraded — natural-language descriptions
+
+```
+you › describe image ~/x.png           ← 2–3 sentence description
+you › what is in this image ~/x.png
+you › analyze image deeply ~/x.png     ← description + full statistics
+```
+
+Requires a local multimodal model (`ollama pull llava`); without one he
+falls back to the statistical report and says so.
+
+## 13. Self-awareness — health and proof
+
+```
+you › status report        ← modules, all four brain backends, data-file
+                             health, item counts, internet reachability,
+                             and the last self-test/benchmark results
 ```
 
 And from the shell, the two loops that keep him honest:
 
 ```bash
-.venv/bin/python loops/self_test.py   # 48 tests — loops until all green
-.venv/bin/python loops/benchmark.py   # perf targets — boot 0.08s, routing 2µs
+.venv/bin/python loops/self_test.py   # 81 tests — loops until all green
+.venv/bin/python loops/benchmark.py   # perf targets — boot 0.1s, routing 3µs
 ```
 
 ---
@@ -180,12 +241,13 @@ And from the shell, the two loops that keep him honest:
 
 ## Honest limits (what he can't do yet)
 
-- No email, calendar, or messaging integration.
-- Vision describes images statistically (brightness/palette/faces) —
-  he doesn't narrate *what's happening* in a photo. Pairing the webcam
-  with a vision-capable local model (e.g. `ollama pull llava`) is the
-  natural next upgrade.
+- No email, calendar, or messaging integration; reminders are shown
+  when asked, not proactively pushed as notifications.
+- Natural-language image description needs `ollama pull llava` (~4.7 GB);
+  without it, vision reports statistics and faces only.
 - English-only speech recognition (small Vosk model).
+- Date parsing covers common phrases, not arbitrary ones ("next month",
+  "in 20 minutes" → he'll ask you to rephrase).
 - App launching is macOS-only, as are his voice and vitals.
 
 ---

@@ -31,15 +31,19 @@ capabilities switch on automatically when their libraries are present.
 jarvis.py                 entry point + main REPL loop
 core/
   orchestrator.py         intent classification → module dispatch
-  memory.py               conversation buffer + persistent facts (JSON)
+  memory.py               facts store: remember/search/forget/summarize
+  store.py                shared atomic-JSON persistence
   persona.py              the butler's voice
 modules/
   nlp.py        [NLP]     Ollama → LM Studio → cloud → offline reflexes
-  vision.py     [CV]      Pillow analysis + OpenCV YuNet faces + webcam
+  vision.py     [CV]      Pillow stats + YuNet faces + webcam + llava describe
   speech.py     [TTS]     macOS `say`, voice "Daniel"
   ears.py       [STT]     Vosk offline speech recognition + sounddevice
   system.py     [SYS]     vitals, clock, app launcher
   knowledge.py  [WEB]     Wikipedia, DuckDuckGo, Open-Meteo (no API keys)
+  tasks.py      [TODO]    tasks & reminders with natural date/time parsing
+  notes.py      [NOTE]    quick notes with search and LLM summaries
+  files.py      [FILE]    safe read-only file reader + code explainer
 loops/
   self_test.py            correctness loop — iterate until all tests pass
   benchmark.py            performance loop — iterate until targets met
@@ -87,15 +91,20 @@ text ever leaves the machine — camera, microphone, and files stay local.
 ```
 listen                    ← then speak your command out loud
 look at me                ← webcam snapshot + face detection
+describe image ~/x.png    ← natural language (needs `ollama pull llava`)
 weather in Tokyo
 who is Nikola Tesla
 analyze image ~/Pictures/photo.png
 calculate (3^4 + 19) / 4
 remember that the arc reactor is in the garage
-what do you remember
+search memory reactor     · forget memory reactor · summarize my memories
+add task polish the suit  · list tasks · complete task 1
+remind me to call Pepper at 5pm     · what do I need to do today
+take note the reactor hums at 3kHz  · search notes reactor
+read file ~/notes.md      · explain code jarvis.py · find in file x.py TODO
 system vitals
 voice on
-status report
+status report             ← modules, brains, data health, last test runs
 ```
 
 Voice input is fully offline (Vosk) — no audio leaves the machine. The

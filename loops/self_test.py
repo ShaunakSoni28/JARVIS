@@ -9,14 +9,29 @@ repaired, then verifies the repair on the next pass.
     python3 loops/self_test.py [max_iterations]
 """
 
+import json
 import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 JARVIS_ROOT = Path(__file__).resolve().parent.parent
+RESULT_FILE = JARVIS_ROOT / "data" / "last_selftest.json"
 DEFAULT_MAX_ITERATIONS = 5
+
+
+def record(tests: int, failures: int, passed: bool) -> None:
+    """Persist the outcome so `status report` can show it."""
+    try:
+        RESULT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        RESULT_FILE.write_text(json.dumps({
+            "when": datetime.now().isoformat(timespec="seconds"),
+            "tests": tests, "failures": failures, "passed": passed,
+        }, indent=2))
+    except OSError:
+        pass
 
 
 def run_suite() -> tuple[bool, int, int, str]:
@@ -61,6 +76,7 @@ def main() -> int:
             f"  iteration {iteration}/{max_iterations}: "
             f"{tests_run} tests, {failures} failing  ({duration:.1f}s)"
         )
+        record(tests_run, failures, passed)
         if passed:
             print("\n  ✓ ALL TESTS GREEN — best possible scenario achieved.")
             return 0

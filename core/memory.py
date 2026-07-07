@@ -4,10 +4,11 @@ Conversation turns live in a bounded deque; explicit facts
 ("remember that my suit is Mark 42") persist to disk as JSON.
 """
 
-import json
 import re
 from collections import deque
 from pathlib import Path
+
+from core.store import load_json, save_json
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 MEMORY_FILE = DATA_DIR / "memory.json"
@@ -19,30 +20,14 @@ class Memory:
     def __init__(self, path: Path = MEMORY_FILE, max_turns: int = 20):
         self.path = path
         self.turns: deque[tuple[str, str]] = deque(maxlen=max_turns)
-        self.facts: list[str] = []
-        self._load()
-
-    def _load(self) -> None:
-        # a corrupt or wrong-shaped file must never prevent boot
-        self.facts = []
-        try:
-            payload = json.loads(self.path.read_text())
-        except (OSError, ValueError):
-            return
-        if isinstance(payload, dict):
-            facts = payload.get("facts")
-            if isinstance(facts, list):
-                self.facts = [str(f) for f in facts]
+        payload = load_json(path, {})
+        facts = payload.get("facts")
+        self.facts: list[str] = (
+            [str(f) for f in facts] if isinstance(facts, list) else []
+        )
 
     def _save(self) -> None:
-        # atomic write: a crash mid-save must not truncate existing memories
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps({"facts": self.facts}, indent=2))
-            tmp.replace(self.path)
-        except OSError:
-            pass  # memory persistence is best-effort, never fatal
+        save_json(self.path, {"facts": self.facts})
 
     def add_turn(self, role: str, text: str) -> None:
         self.turns.append((role, text))
@@ -69,6 +54,25 @@ class Memory:
 
     def recall(self) -> list[str]:
         return list(self.facts)
+
+    def search(self, keyword: str) -> list[str]:
+        k = keyword.strip().lower()
+        return [f for f in self.facts if k in f.lower()] if k else []
+
+    def forget_matching(self, keyword: str) -> list[str]:
+        """Remove facts containing keyword; returns what was removed.
+
+        Only ever called from an explicit forget/delete/remove command —
+        memory is never dropped as a side effect.
+        """
+        k = keyword.strip().lower()
+        if not k:
+            return []
+        removed = [f for f in self.facts if k in f.lower()]
+        if removed:
+            self.facts = [f for f in self.facts if k not in f.lower()]
+            self._save()
+        return removed
 
     def forget_all(self) -> int:
         count = len(self.facts)
