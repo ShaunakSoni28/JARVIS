@@ -1,112 +1,153 @@
-# J.A.R.V.I.S. — Just A Rather Very Intelligent System
+# J.A.R.V.I.S. — Modular AI Assistant
 
-A modular AI butler in the spirit of Iron Man's JARVIS. One module per
-capability, open-source models and keyless open APIs only, verified by
-debug agents and driven to green by self-test and performance loops.
+A local-first personal assistant built from nine independent modules: chat, computer vision, speech in and out, web lookups, tasks, notes, files, and system info. An orchestrator classifies each command and sends it to the right module. It uses open-source models and keyless public APIs, and it keeps working, with reduced ability, when models or the network are unavailable.
 
-## Quick start
+## Problem
 
-```bash
-git clone https://github.com/ShaunakSoni28/JARVIS.git
-cd JARVIS
-./setup.sh                          # venv + deps + open-source models
-.venv/bin/python jarvis.py          # interactive session
-.venv/bin/python jarvis.py --demo   # scripted capability tour
-.venv/bin/python jarvis.py --listen # hands-free: speak, he answers
-```
-
-The loops that keep him honest:
-
-```bash
-.venv/bin/python loops/self_test.py  # runs the suite until all green
-.venv/bin/python loops/benchmark.py  # perf targets: boot, routing, dispatch
-```
-
-Runs on bare Python 3.10+ with zero required dependencies; extra
-capabilities switch on automatically when their libraries are present.
+Most assistant demos are one LLM call wrapped in a chat box. They break when the API is down, send everything to the cloud, and use a large model for jobs like "add a task" that need no model at all. JARVIS treats the LLM as one component: commands are routed to the module that handles them, simple commands run without a model, and the chat brain falls back through several backends before falling back to offline replies.
 
 ## Architecture
 
 ```
-jarvis.py                 entry point + main REPL loop
-core/
-  orchestrator.py         intent classification → module dispatch
-  memory.py               facts store: remember/search/forget/summarize
-  store.py                shared atomic-JSON persistence
-  persona.py              the butler's voice
-modules/
-  nlp.py        [NLP]     Ollama → LM Studio → cloud → offline reflexes
-  vision.py     [CV]      Pillow stats + YuNet faces + webcam + llava describe
-  speech.py     [TTS]     macOS `say`, voice "Daniel"
-  ears.py       [STT]     Vosk offline speech recognition + sounddevice
-  system.py     [SYS]     vitals, clock, app launcher
-  knowledge.py  [WEB]     Wikipedia, DuckDuckGo, Open-Meteo (no API keys)
-  tasks.py      [TODO]    tasks & reminders with natural date/time parsing
-  notes.py      [NOTE]    quick notes with search and LLM summaries
-  files.py      [FILE]    safe read-only file reader + code explainer
-loops/
-  self_test.py            correctness loop — iterate until all tests pass
-  benchmark.py            performance loop — iterate until targets met
-tests/
-  test_jarvis.py          full suite, including regressions from agent audits
+               user command (typed, or spoken via ears.py)
+                              │
+                              ▼
+                 core/orchestrator.py
+           intent classification → module dispatch
+                              │
+   ┌────────┬────────┬────────┼────────┬────────┬────────┬────────┐
+   ▼        ▼        ▼        ▼        ▼        ▼        ▼        ▼
+  nlp    vision  knowledge  tasks    notes    files   system   speech
+                              │
+                 core/memory.py · core/store.py (atomic JSON)
+                              │
+                 core/persona.py → reply (text, optional TTS)
 ```
 
-Efficiency notes: heavy libraries (OpenCV, Pillow, Vosk) import lazily
-on first use so boot stays fast; the YuNet face detector is built once
-and resized per frame; stable API lookups are LRU-cached.
+| Path | Role |
+|---|---|
+| `jarvis.py` | Entry point and main loop |
+| `core/orchestrator.py` | Intent classification → module dispatch |
+| `core/memory.py` | Facts store: remember, search, forget, summarize |
+| `core/store.py` | Shared atomic-JSON persistence |
+| `core/persona.py` | Response voice |
+| `modules/nlp.py` | Chat brain: Ollama → LM Studio → cloud → offline reflexes |
+| `modules/vision.py` | Pillow image stats, YuNet face detection, webcam, LLaVA descriptions |
+| `modules/speech.py` | Text-to-speech via macOS `say` |
+| `modules/ears.py` | Offline speech recognition (Vosk + sounddevice) |
+| `modules/system.py` | Vitals, clock, app launcher |
+| `modules/knowledge.py` | Wikipedia, DuckDuckGo Instant Answers, Open-Meteo weather |
+| `modules/tasks.py` | Tasks and reminders with natural date/time parsing |
+| `modules/notes.py` | Notes with search and LLM summaries |
+| `modules/files.py` | Read-only file reader and code explainer |
+| `loops/self_test.py` | Reruns the test suite until it passes |
+| `loops/benchmark.py` | Measures boot, routing, and dispatch time against targets |
+| `tests/test_jarvis.py` | Test suite |
 
-## The open-source stack
+### Brain fallback
 
-| Capability      | Source                              | Key needed |
-|-----------------|-------------------------------------|------------|
-| LLM chat        | Ollama (any local model)            | no         |
-| LLM chat (alt)  | LM Studio / llama.cpp server        | no         |
-| LLM chat (cloud)| OpenRouter / Groq free tiers        | free key   |
-| Face detection  | OpenCV YuNet DNN (opencv_zoo)       | no         |
-| Image analysis  | Pillow                              | no         |
-| Encyclopedia    | Wikipedia REST API                  | no         |
-| Quick answers   | DuckDuckGo Instant Answer API       | no         |
-| Weather         | Open-Meteo                          | no         |
-| Text-to-speech  | macOS `say`                         | no         |
-| Speech-to-text  | Vosk small English model (offline)  | no         |
+The chat module tries backends in order and uses the first one that responds:
 
-## Giving him a real brain
+1. **Ollama** (local, e.g. `llama3.2`), detected at boot
+2. **LM Studio / llama.cpp server** (local)
+3. **OpenRouter or Groq** free tier, if `JARVIS_CLOUD_KEY` is set
+4. **Offline reflexes**: built-in replies with no model
 
-**Local (private, ~2 GB disk):**
+Only chat text can leave the machine, and only at step 3. Camera, microphone, and file contents stay local.
+
+### Performance
+
+- OpenCV, Pillow, and Vosk import lazily on first use, so startup doesn't pay for features you don't use.
+- The YuNet face detector is built once and resized per frame.
+- Stable API lookups are LRU-cached.
+
+## Setup
+
+Python 3.10+. The core runs with no third-party dependencies; each capability switches on when its library is installed.
+
+```bash
+git clone https://github.com/ShaunakSoni28/JARVIS.git
+cd JARVIS
+./setup.sh            # creates .venv, installs requirements, downloads open-source models
+```
+
+Optional local LLM (~2 GB):
+
 ```bash
 brew install ollama && ollama pull llama3.2
+ollama pull llava     # for "describe image"
 ```
-He detects the model at boot — no configuration.
 
-**Cloud (no disk, free tier):** create a key at openrouter.ai or
-console.groq.com, then:
+Optional cloud LLM (free tier from openrouter.ai or console.groq.com):
+
 ```bash
-export JARVIS_CLOUD_KEY="your-key"   # add to ~/.zshrc to persist
+export JARVIS_CLOUD_KEY="your-key"
 ```
-The brain cascade prefers local → cloud → offline reflexes; only chat
-text ever leaves the machine — camera, microphone, and files stay local.
 
-## Try saying
+## Run
+
+```bash
+.venv/bin/python jarvis.py           # interactive session
+.venv/bin/python jarvis.py --demo    # scripted capability tour
+.venv/bin/python jarvis.py --listen  # hands-free voice mode
+```
+
+## Example commands
 
 ```
-listen                    ← then speak your command out loud
-look at me                ← webcam snapshot + face detection
-describe image ~/x.png    ← natural language (needs `ollama pull llava`)
 weather in Tokyo
 who is Nikola Tesla
-analyze image ~/Pictures/photo.png
 calculate (3^4 + 19) / 4
 remember that the arc reactor is in the garage
-search memory reactor     · forget memory reactor · summarize my memories
-add task polish the suit  · list tasks · complete task 1
-remind me to call Pepper at 5pm     · what do I need to do today
-take note the reactor hums at 3kHz  · search notes reactor
-read file ~/notes.md      · explain code jarvis.py · find in file x.py TODO
+search memory reactor
+add task polish the suit          list tasks          complete task 1
+remind me to call Pepper at 5pm   what do I need to do today
+take note the reactor hums at 3kHz
+read file ~/notes.md              explain code jarvis.py
+analyze image ~/Pictures/photo.png
+describe image ~/x.png            (needs llava)
+look at me                        (webcam + face detection)
+listen                            (speak a command)
 system vitals
-voice on
-status report             ← modules, brains, data health, last test runs
+status report                     (modules, brains, data health, last test runs)
 ```
 
-Voice input is fully offline (Vosk) — no audio leaves the machine. The
-first `listen` / `look at me` will trigger macOS permission prompts for
-your terminal (Microphone / Camera).
+The first `listen` or `look at me` triggers macOS microphone/camera permission prompts.
+
+## What works without network or models
+
+| Needs nothing extra | Needs a model | Needs network |
+|---|---|---|
+| tasks, reminders, notes, memory, calculate, read file, system vitals, status report | free-form chat (otherwise offline reflexes), note summaries, code explanation, describe image | weather, Wikipedia, DuckDuckGo, cloud LLM |
+
+<!-- TODO: confirm this table by running `jarvis.py --demo` with Ollama stopped and wifi off. -->
+
+## Test
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+.venv/bin/python loops/self_test.py
+.venv/bin/python loops/benchmark.py
+```
+
+## Limitations
+
+- Text-to-speech uses macOS `say`, so voice output is macOS-only.
+- Webcam and microphone setup assumes macOS permission prompts.
+- Without a model, chat is limited to the offline reflexes.
+
+## Stack
+
+| Capability | Source | Key needed |
+|---|---|---|
+| LLM chat | Ollama (any local model) | no |
+| LLM chat (alt) | LM Studio / llama.cpp server | no |
+| LLM chat (cloud) | OpenRouter / Groq free tiers | free key |
+| Face detection | OpenCV YuNet DNN | no |
+| Image analysis | Pillow | no |
+| Image description | LLaVA via Ollama | no |
+| Encyclopedia | Wikipedia REST API | no |
+| Quick answers | DuckDuckGo Instant Answer API | no |
+| Weather | Open-Meteo | no |
+| Text-to-speech | macOS `say` | no |
+| Speech-to-text | Vosk (offline) | no |
