@@ -1,0 +1,4 @@
+# Web deployment only (the desktop app uses ../requirements.txt).
+# The server itself is standard library; these add image analysis and face detection.
+pillow
+opencv-python-headless

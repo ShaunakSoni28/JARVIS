@@ -2,6 +2,8 @@
 
 A local-first personal assistant built from nine independent modules: chat, computer vision, speech in and out, web lookups, tasks, notes, files, and system info. An orchestrator classifies each command and sends it to the right module. It uses open-source models and keyless public APIs, and it keeps working, with reduced ability, when models or the network are unavailable.
 
+**Live demo:** https://YOUR-SERVICE.onrender.com <!-- TODO: replace with your Render URL after the first deploy -->
+
 ## Problem
 
 Most assistant demos are one LLM call wrapped in a chat box. They break when the API is down, send everything to the cloud, and use a large model for jobs like "add a task" that need no model at all. JARVIS treats the LLM as one component: commands are routed to the module that handles them, simple commands run without a model, and the chat brain falls back through several backends before falling back to offline replies.
@@ -43,6 +45,10 @@ Most assistant demos are one LLM call wrapped in a chat box. They break when the
 | `loops/self_test.py` | Reruns the test suite until it passes |
 | `loops/benchmark.py` | Measures boot, routing, and dispatch time against targets |
 | `tests/test_jarvis.py` | Test suite |
+| `web/server.py` | Web server: browser UI and JSON API (standard library) |
+| `web/web_jarvis.py` | Runs the orchestrator per request with browser-held state; blocks server-side device and file access |
+| `web/static/index.html` | Browser UI: module lights, voice in and out, image upload, camera |
+| `tests/test_web.py` | Web adapter and server tests |
 
 ### Brain fallback
 
@@ -92,6 +98,33 @@ export JARVIS_CLOUD_KEY="your-key"
 .venv/bin/python jarvis.py --listen  # hands-free voice mode
 ```
 
+## Web version
+
+`web/` runs the same orchestrator behind a browser UI. The server is standard-library Python with no framework. Each visitor's memory, tasks and notes are stored in their own browser and sent with every request, so the server keeps nothing between requests and visitors never see each other's data.
+
+| Works on the web | Desktop only |
+|---|---|
+| chat (cloud LLM or offline reflexes), weather, Wikipedia, calculator, memory, tasks, reminders, notes, status report, image analysis (upload or browser camera), voice in and out through the browser, reading and explaining JARVIS's own source | launching apps, reading your own files, local models (Ollama, LM Studio, LLaVA), offline speech recognition (Vosk) |
+
+Run it locally:
+
+```bash
+python3 web/server.py      # http://localhost:8000
+```
+
+Deploy free on Render (New → Web Service → connect this repo):
+
+| Setting | Value |
+|---|---|
+| Build command | `bash web/build.sh` |
+| Start command | `python web/server.py` |
+| Instance type | Free |
+| `JARVIS_CLOUD_KEY` | Groq API key (optional; without it, chat uses the offline reflexes) |
+| `JARVIS_CLOUD_URL` | `https://api.groq.com/openai/v1` |
+| `JARVIS_CLOUD_MODEL` | `openai/gpt-oss-120b` |
+
+Free instances sleep after 15 minutes without traffic, so the first request after a quiet spell takes about a minute.
+
 ## Example commands
 
 ```
@@ -135,6 +168,7 @@ The first `listen` or `look at me` triggers macOS microphone/camera permission p
 - Text-to-speech uses macOS `say`, so voice output is macOS-only.
 - Webcam and microphone setup assumes macOS permission prompts.
 - Without a model, chat is limited to the offline reflexes.
+- In the web version, voice input depends on the visitor's browser (Chrome, Edge and Safari support it).
 
 ## Stack
 
@@ -151,3 +185,4 @@ The first `listen` or `look at me` triggers macOS microphone/camera permission p
 | Weather | Open-Meteo | no |
 | Text-to-speech | macOS `say` | no |
 | Speech-to-text | Vosk (offline) | no |
+| Web server | Python standard library (`http.server`) | no |

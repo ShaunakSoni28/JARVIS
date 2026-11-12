@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>J.A.R.V.I.S.</title>
+<meta name="description" content="JARVIS, a modular assistant: each command is routed to the module that handles it.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='8' fill='%23F2B441'/%3E%3Ccircle cx='16' cy='16' r='13.5' fill='none' stroke='%23F2B441' stroke-width='2' opacity='.5'/%3E%3C/svg%3E">
+<style>
+:root{
+  --ink:#0E1A2B; --panel:#15273B; --rule:#2A4560; --text:#E8EEF5; --muted:#94A9BF;
+  --lamp:#F2B441; --lamp-dim:rgba(242,180,65,.22); --off:#4B6178;
+  --serif:"Iowan Old Style","Charter","Bitstream Charter","Sitka Text",Cambria,Georgia,serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--ink);color:var(--text);font:15px/1.5 var(--mono);-webkit-font-smoothing:antialiased}
+.wrap{width:min(880px,calc(100% - 32px));margin-inline:auto}
+.masthead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 24px;padding-top:max(28px,env(safe-area-inset-top))}
+.wordmark{margin:0;font:600 clamp(34px,6vw,52px)/1 var(--serif);letter-spacing:.06em}
+.tagline{margin:10px 0 0;max-width:56ch;font:17px/1.5 var(--serif);color:var(--muted)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font:13px/1 var(--mono);color:var(--text);background:transparent;border:1px solid var(--rule);border-radius:999px;padding:9px 14px;cursor:pointer}
+.chip:hover{border-color:var(--muted)}
+.chip[aria-pressed="true"]{border-color:var(--lamp);color:var(--lamp)}
+.chip:disabled{opacity:.45;cursor:not-allowed}
+.board{margin-top:22px;padding:18px 18px 14px;background:var(--panel);border:1px solid var(--rule);border-radius:16px}
+.lamps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:14px 8px}
+.lamp-item{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.bulb{width:18px;height:18px;border-radius:50%;border:2px solid var(--off);background:transparent;transition:background-color .45s,border-color .45s,box-shadow .45s}
+.online .bulb{border-color:var(--lamp);background:var(--lamp-dim)}
+.offline .bulb{border-color:var(--off);background:transparent}
+.lit .bulb{background:var(--lamp);box-shadow:0 0 0 5px rgba(242,180,65,.16),0 0 22px 6px rgba(242,180,65,.5);transition-duration:.08s}
+.lit .lamp-name{color:var(--lamp)}
+.brain{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--rule);font-size:13px;color:var(--muted)}
+main{flex:1;padding:26px 0 8px}
+.entry{margin:0 0 22px}
+.said{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.prompt-mark{color:var(--lamp)}
+.tag{margin:0 0 5px;font-size:12px;color:var(--lamp)}
+.tag::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--lamp);vertical-align:1px}
+.reply{margin:0;max-width:68ch;font:17.5px/1.6 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
+pre.reply{max-width:100%;padding:12px 14px;font:13.5px/1.55 var(--mono);white-space:pre;overflow-x:auto;background:var(--panel);border:1px solid var(--rule);border-radius:10px}
+.thinking{margin:0;color:var(--muted);font:italic 16px/1.5 var(--serif)}
+.thinking::after{content:"…";animation:blink 1.2s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+.dock{position:sticky;bottom:0;padding:10px 0 max(12px,env(safe-area-inset-bottom));background:linear-gradient(to top,var(--ink) 78%,rgba(14,26,43,0))}
+.composer{display:flex;align-items:center;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--rule);border-radius:12px}
+.composer:focus-within{border-color:var(--muted)}
+.prompt{flex:1;display:flex;align-items:center;gap:8px;min-width:0;padding:0 6px}
+.prompt span{color:var(--lamp)}
+#input{flex:1;min-width:0;padding:10px 0;background:transparent;border:0;outline:0;color:var(--text);font:16px/1.4 var(--mono)}
+#input::placeholder{color:var(--muted);opacity:.8}
+.icon{width:40px;height:40px;flex:none;display:grid;place-items:center;background:transparent;border:0;border-radius:8px;color:var(--muted);cursor:pointer}
+.icon:hover{color:var(--text);background:rgba(232,238,245,.05)}
+.icon:disabled{opacity:.35;cursor:not-allowed}
+.icon svg{width:20px;height:20px}
+#mic.listening{color:var(--ink);background:var(--lamp)}
+.send{flex:none;padding:12px 16px;font:600 14px/1 var(--mono);color:var(--ink);background:var(--lamp);border:0;border-radius:8px;cursor:pointer}
+.send:disabled{opacity:.6;cursor:progress}
+.tries{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:13px;color:var(--muted)}
+.tries button{padding:7px 10px;font:13px/1 var(--mono);color:var(--muted);background:transparent;border:1px dashed var(--rule);border-radius:6px;cursor:pointer}
+.tries button:hover{color:var(--text);border-style:solid}
+footer{padding:2px 0 18px;font-size:12px;color:var(--muted)}
+footer a{color:var(--text)}
+:focus-visible{outline:2px solid var(--lamp);outline-offset:2px}
+dialog{width:min(560px,calc(100% - 24px));padding:16px;color:var(--text);background:var(--panel);border:1px solid var(--rule);border-radius:16px}
+dialog::backdrop{background:rgba(5,10,18,.72)}
+dialog h2{margin:0 0 12px;font:600 20px/1.3 var(--serif)}
+dialog video{display:block;width:100%;background:#000;border-radius:10px;transform:scaleX(-1)}
+.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+@media (max-width:560px){
+  .board{padding:14px 12px 12px}
+  .lamps{grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:12px 4px}
+  .lamp-item{font-size:12px}
+  .reply{font-size:16.5px}
+  .prompt span{display:none}
+  .icon{width:36px}
+  .send{padding:12px}
+  .tries{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}
+  .tries::-webkit-scrollbar{display:none}
+  .tries button{flex:none;white-space:nowrap}
+  .tries .label{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="masthead wrap">
+  <div>
+    <h1 class="wordmark">J.A.R.V.I.S.</h1>
+    <p class="tagline">A modular assistant. Each command goes to the module that handles it, and that module’s lamp lights up.</p>
+  </div>
+  <div class="controls">
+    <button type="button" id="voice" class="chip" aria-pressed="false">Voice replies off</button>
+    <button type="button" id="clear" class="chip">Clear my data</button>
+  </div>
+</header>
+
+<section class="board wrap" aria-label="Modules">
+  <ul id="lamps" class="lamps"></ul>
+  <p id="brain" class="brain">Connecting to the server…</p>
+</section>
+
+<main id="log" class="wrap" role="log" aria-live="polite" aria-label="Conversation"></main>
+
+<div class="dock">
+  <div class="wrap">
+    <form id="composer" class="composer" autocomplete="off">
+      <button type="button" id="attach" class="icon" aria-label="Analyze an image" title="Analyze an image">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>
+      </button>
+      <button type="button" id="camera" class="icon" aria-label="Look at me with the camera" title="Look at me with the camera">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      </button>
+      <label class="prompt"><span aria-hidden="true">you ›</span><input id="input" maxlength="500" placeholder="Type a command" aria-label="Command"></label>
+      <button type="button" id="mic" class="icon" aria-label="Speak a command" aria-pressed="false" title="Speak a command">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
+      </button>
+      <button type="submit" id="send" class="send">Send</button>
+      <input type="file" id="file" accept="image/*" hidden>
+    </form>
+    <nav id="tries" class="tries" aria-label="Example commands"><span class="label">Try</span></nav>
+  </div>
+</div>
+
+<footer class="wrap">Your memories, tasks and notes are kept in this browser only. <a href="https://github.com/ShaunakSoni28/JARVIS">Source code on GitHub</a>.</footer>
+
+<dialog id="camdialog" aria-labelledby="camtitle">
+  <h2 id="camtitle">Look at me</h2>
+  <video id="video" autoplay playsinline muted></video>
+  <div class="dialog-actions">
+    <button type="button" id="camcancel" class="chip">Cancel</button>
+    <button type="button" id="snap" class="send">Take photo</button>
+  </div>
+</dialog>
+
+<noscript><p class="wrap">JARVIS needs JavaScript to run in the browser.</p></noscript>
+
+<script>
+(() => {
+  "use strict";
+  const MODULES = ["nlp", "vision", "speech", "ears", "system", "knowledge", "tasks", "notes", "files"];
+  const MONO_INTENTS = new Set(["status", "help", "vitals", "read_file", "find_in_file"]);
+  const TRIES = [
+    "weather in Boston", "who is Nikola Tesla", "calculate (3^4 + 19) / 4",
+    "remember the reactor is in the garage", "what do you remember",
+    "remind me to call Pepper at 5pm", "explain code jarvis.py", "status report", "look at me",
+  ];
+  const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"];
+  const STORE_KEY = "jarvis.web.v1";
+  const MAX_LOG = 60;
+
+  const $ = (selector) => document.querySelector(selector);
+  const els = {
+    log: $("#log"), input: $("#input"), form: $("#composer"), send: $("#send"),
+    lamps: $("#lamps"), brain: $("#brain"), voice: $("#voice"), clear: $("#clear"),
+    attach: $("#attach"), camera: $("#camera"), mic: $("#mic"), file: $("#file"),
+    tries: $("#tries"), dialog: $("#camdialog"), video: $("#video"),
+    snap: $("#snap"), camCancel: $("#camcancel"),
+  };
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const synth = "speechSynthesis" in window ? window.speechSynthesis : null;
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
+  let store = readStore();
+  let busy = false;
+  let recognizer = null;
+  let camStream = null;
+  const lampEls = {};
+  const litTimers = {};
+
+  // ------------------------------------------------------------ storage
+  function emptyStore() {
+    return { state: { facts: [], tasks: [], notes: [], turns: [] }, log: [], voice: false };
+  }
+  function readStore() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+      if (!parsed || typeof parsed !== "object") return emptyStore();
+      return {
+        state: parsed.state && typeof parsed.state === "object" ? parsed.state : emptyStore().state,
+        log: Array.isArray(parsed.log) ? parsed.log.slice(-MAX_LOG) : [],
+        voice: parsed.voice === true,
+      };
+    } catch (err) {
+      return emptyStore();
+    }
+  }
+  function writeStore() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (err) { /* blocked or full: keep going in memory */ }
+  }
+
+  // ------------------------------------------------------------ conversation
+  function addEntry(entry, persist = true) {
+    const item = document.createElement("article");
+    item.className = "entry " + entry.who;
+    if (entry.who === "user") {
+      const said = document.createElement("p");
+      said.className = "said";
+      const mark = document.createElement("span");
+      mark.className = "prompt-mark";
+      mark.textContent = "you ›";
+      said.append(mark, " ", entry.text);
+      item.append(said);
+    } else {
+      if (entry.module) {
+        const tag = document.createElement("p");
+        tag.className = "tag";
+        tag.textContent = entry.module;
+        item.append(tag);
+      }
+      const body = document.createElement(entry.mono ? "pre" : "p");
+      body.className = "reply";
+      body.textContent = entry.text;
+      item.append(body);
+    }
+    els.log.append(item);
+    item.scrollIntoView({ block: "end", behavior: reducedMotion ? "auto" : "smooth" });
+    if (persist) {
+      store.log.push(entry);
+      store.log = store.log.slice(-MAX_LOG);
+      writeStore();
+    }
+    return item;
+  }
+  function say(module, text) {
+    addEntry({ who: "jarvis", module, text });
+  }
+  function addThinking() {
+    const item = document.createElement("p");
+    item.className = "entry thinking";
+    item.textContent = "Routing your command";
+    els.log.append(item);
+    item.scrollIntoView({ block: "end", behavior: reducedMotion ? "auto" : "smooth" });
+    return item;
+  }
+
+  async function fetchWithTimeout(url, options, ms) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function send(message, extra = {}) {
+    message = (message || "").trim();
+    if (busy || (!message && !extra.image)) return;
+    busy = true;
+    els.send.disabled = true;
+    addEntry({ who: "user", text: extra.image ? `${message || "analyze image"}  [image attached]` : message });
+    const thinking = addThinking();
+    try {
+      const response = await fetchWithTimeout("/api/jarvis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, state: store.state, image: extra.image || null, kind: extra.kind || null }),
+      }, 90000);
+      const data = await response.json().catch(() => ({}));
+      thinking.remove();
+      if (!response.ok) {
+        say("core", data.error || `The server answered with an error (${response.status}), sir.`);
+        return;
+      }
+      if (data.state && typeof data.state === "object") store.state = data.state;
+      const mono = MONO_INTENTS.has(data.intent) || String(data.reply).includes("│");
+      addEntry({ who: "jarvis", module: data.module, text: String(data.reply || ""), mono });
+      flash(data.module);
+      if (data.brain === "reflex-core") setBrainText("Language brain: offline reflexes (no cloud model answering)");
+      if (data.action === "voice_on") setVoice(true);
+      if (data.action === "voice_off") setVoice(false);
+      if (data.action !== "voice_off" && data.action !== "listen") speak(String(data.reply || ""));
+      handleAction(data.action);
+    } catch (err) {
+      thinking.remove();
+      say("core", err && err.name === "AbortError"
+        ? "The server took too long to answer, sir. If it has been idle it may still be waking up, so try again in a moment."
+        : "I can't reach my server, sir. After a quiet spell it takes about a minute to wake up, so try again shortly.");
+    } finally {
+      busy = false;
+      els.send.disabled = false;
+    }
+  }
+
+  function handleAction(action) {
+    if (action === "camera") openCamera();
+    else if (action === "upload") els.file.click();
+    else if (action === "listen") startListening();
+  }
+
+  // ------------------------------------------------------------ module lamps
+  function buildLamps() {
+    for (const name of MODULES) {
+      const item = document.createElement("li");
+      item.className = "lamp-item";
+      const bulb = document.createElement("span");
+      bulb.className = "bulb";
+      bulb.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "lamp-name";
+      label.textContent = name;
+      item.append(bulb, label);
+      els.lamps.append(item);
+      lampEls[name] = item;
+    }
+  }
+  function lightUp(modules) {
+    modules.forEach((module, index) => {
+      const item = lampEls[module.name];
+      if (!item) return;
+      item.title = module.detail;
+      item.setAttribute("aria-label", `${module.name}: ${module.online ? "online" : "offline"}, ${module.detail}`);
+      const apply = () => item.classList.add(module.online ? "online" : "offline");
+      if (reducedMotion) apply(); else setTimeout(apply, 110 * index);
+    });
+  }
+  function flash(module) {
+    const item = lampEls[module];
+    if (!item) return;
+    item.classList.remove("lit");
+    void item.offsetWidth; // restart the transition
+    item.classList.add("lit");
+    clearTimeout(litTimers[module]);
+    litTimers[module] = setTimeout(() => item.classList.remove("lit"), 2600);
+  }
+  function setBrainText(text) {
+    els.brain.textContent = text;
+  }
+
+  // ------------------------------------------------------------ voice out
+  function pickVoice() {
+    const voices = synth ? synth.getVoices() : [];
+    return voices.find((v) => /daniel/i.test(v.name))
+      || voices.find((v) => v.lang === "en-GB")
+      || voices.find((v) => (v.lang || "").startsWith("en"))
+      || null;
+  }
+  function speak(text) {
+    if (!store.voice || !synth || !text) return;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(text.split("\n")[0].slice(0, 300));
+    const voice = pickVoice();
+    if (voice) { utterance.voice = voice; utterance.lang = voice.lang; }
+    synth.speak(utterance);
+  }
+  function setVoice(on) {
+    store.voice = Boolean(on && synth);
+    writeStore();
+    els.voice.setAttribute("aria-pressed", String(store.voice));
+    els.voice.textContent = store.voice ? "Voice replies on" : "Voice replies off";
+    if (!store.voice && synth) synth.cancel();
+  }
+
+  // ------------------------------------------------------------ voice in
+  const LISTEN_ERRORS = {
+    "not-allowed": "Microphone access is blocked, sir. Allow it in your browser’s site settings and try again.",
+    "service-not-allowed": "Microphone access is blocked, sir. Allow it in your browser’s site settings and try again.",
+    "no-speech": "I didn’t hear anything, sir. Press the microphone and try again.",
+    "audio-capture": "I can’t find a microphone, sir.",
+    "network": "Your browser’s speech recognition needs a network connection, sir.",
+  };
+  function startListening() {
+    if (!Recognition) {
+      say("ears", "Your browser doesn’t offer speech recognition, sir. Chrome, Edge and Safari do; you can always type.");
+      return;
+    }
+    if (recognizer) { recognizer.stop(); return; }
+    if (synth) synth.cancel(); // don't transcribe my own voice
+    const rec = new Recognition();
+    rec.lang = navigator.language || "en-US";
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    let finalText = "";
+    let failed = false;
+    rec.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) finalText += result[0].transcript;
+        else interim += result[0].transcript;
+      }
+      els.input.value = (finalText || interim).trim();
+    };
+    rec.onerror = (event) => {
+      if (event.error === "aborted") return;
+      failed = true;
+      say("ears", LISTEN_ERRORS[event.error] || `Speech recognition stopped (${event.error}), sir.`);
+    };
+    rec.onend = () => {
+      recognizer = null;
+      els.mic.classList.remove("listening");
+      els.mic.setAttribute("aria-pressed", "false");
+      const heard = finalText.trim();
+      if (heard && !failed) {
+        els.input.value = "";
+        send(heard);
+      }
+    };
+    recognizer = rec;
+    els.mic.classList.add("listening");
+    els.mic.setAttribute("aria-pressed", "true");
+    try {
+      rec.start();
+    } catch (err) {
+      recognizer = null;
+      els.mic.classList.remove("listening");
+      els.mic.setAttribute("aria-pressed", "false");
+    }
+  }
+
+  // ------------------------------------------------------------ images
+  function readAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+  async function imageToDataURL(file, maxSide = 1600) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && ACCEPTED_TYPES.includes(file.type) && file.size <= 4000000) {
+      if (bitmap.close) bitmap.close();
+      return readAsDataURL(file);
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    if (bitmap.close) bitmap.close();
+    return canvas.toDataURL("image/jpeg", 0.9);
+  }
+
+  async function openCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      say("vision", "This browser can’t open a camera here, sir. Use the paperclip to send a photo instead.");
+      return;
+    }
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+      });
+    } catch (err) {
+      say("vision", err && err.name === "NotAllowedError"
+        ? "Camera access is blocked, sir. Allow it in your browser’s site settings and try again."
+        : "I couldn’t open a camera, sir. Use the paperclip to send a photo instead.");
+      return;
+    }
+    els.video.srcObject = camStream;
+    if (!els.dialog.open) els.dialog.showModal();
+  }
+  function closeCamera() {
+    if (camStream) camStream.getTracks().forEach((track) => track.stop());
+    camStream = null;
+    els.video.srcObject = null;
+    if (els.dialog.open) els.dialog.close();
+  }
+  function takePhoto() {
+    const video = els.video;
+    if (!video.videoWidth) return;
+    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    closeCamera();
+    send("look at me", { image: dataUrl, kind: "camera" });
+  }
+
+  // ------------------------------------------------------------ wiring
+  els.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = els.input.value;
+    els.input.value = "";
+    send(text);
+  });
+  els.attach.addEventListener("click", () => els.file.click());
+  els.file.addEventListener("change", async () => {
+    const file = els.file.files && els.file.files[0];
+    els.file.value = "";
+    if (!file) return;
+    let dataUrl;
+    try {
+      dataUrl = await imageToDataURL(file);
+    } catch (err) {
+      say("vision", "I couldn’t open that file as an image, sir. PNG, JPEG, WebP, GIF and BMP all work.");
+      return;
+    }
+    const message = els.input.value.trim() || "analyze image";
+    els.input.value = "";
+    send(message, { image: dataUrl, kind: "upload" });
+  });
+  els.camera.addEventListener("click", openCamera);
+  els.snap.addEventListener("click", takePhoto);
+  els.camCancel.addEventListener("click", closeCamera);
+  els.dialog.addEventListener("cancel", closeCamera); // Esc key
+  els.mic.addEventListener("click", startListening);
+  els.voice.addEventListener("click", () => {
+    setVoice(!store.voice);
+    if (store.voice) speak("Voice online, sir.");
+  });
+  els.clear.addEventListener("click", () => {
+    if (!window.confirm("Clear your memories, tasks, notes and this conversation from this browser?")) return;
+    const voice = store.voice;
+    store = emptyStore();
+    store.voice = voice;
+    writeStore();
+    els.log.textContent = "";
+    say("core", "Done, sir. A blank slate.");
+  });
+  for (const text of TRIES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.addEventListener("click", () => send(text));
+    els.tries.append(button);
+  }
+  if (!Recognition) {
+    els.mic.disabled = true;
+    els.mic.title = "Speech recognition isn’t available in this browser";
+  }
+  if (!synth) {
+    els.voice.disabled = true;
+    els.voice.title = "Voice replies aren’t available in this browser";
+  }
+  if (synth && synth.onvoiceschanged !== undefined) synth.onvoiceschanged = () => synth.getVoices();
+  setVoice(store.voice);
+
+  // ------------------------------------------------------------ boot
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  async function boot() {
+    buildLamps();
+    for (const entry of store.log) addEntry(entry, false);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const response = await fetchWithTimeout("/api/hello", {}, 70000);
+        if (!response.ok) throw new Error(String(response.status));
+        const data = await response.json();
+        lightUp(data.modules || []);
+        const nlp = (data.modules || []).find((m) => m.name === "nlp");
+        setBrainText(data.brain === "cloud"
+          ? `Language brain: ${nlp ? nlp.detail.replace(/^backend:\s*/, "") : "cloud model"}`
+          : "Language brain: offline reflexes (no cloud model configured)");
+        if (!store.log.length) say("core", data.greeting);
+        return;
+      } catch (err) {
+        setBrainText(attempt === 0
+          ? "Waking up the server. After a quiet spell this takes about a minute…"
+          : "Still waking up…");
+        await sleep(3000);
+      }
+    }
+    setBrainText("The server isn’t answering. Refresh the page to try again.");
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
